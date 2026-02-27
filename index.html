@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MRMS Weather Viewer</title>
+
+  <!-- Leaflet -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+  <style>
+    /* ============================================================
+       CSS Reset & Base
+       ============================================================ */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg-dark:       #0a0f1a;
+      --bg-panel:      rgba(12, 18, 36, 0.82);
+      --bg-panel-alt:  rgba(20, 30, 55, 0.7);
+      --border-glass:  rgba(255, 255, 255, 0.08);
+      --accent:        #00d4ff;
+      --accent-glow:   rgba(0, 212, 255, 0.35);
+      --accent-dim:    #0099bb;
+      --text:          #e8edf5;
+      --text-muted:    #8892a4;
+      --danger:        #ff4d6a;
+      --success:       #00e68a;
+      --radius:        12px;
+      --radius-sm:     8px;
+      --transition:    0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    html, body {
+      height: 100%; width: 100%;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg-dark);
+      color: var(--text);
+      overflow: hidden;
+    }
+
+    /* ============================================================
+       Map
+       ============================================================ */
+    #map {
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+    }
+
+    /* Darken Leaflet attribution */
+    .leaflet-control-attribution {
+      background: rgba(0,0,0,0.55) !important;
+      color: #667 !important;
+      font-size: 10px !important;
+      backdrop-filter: blur(4px);
+    }
+    .leaflet-control-attribution a { color: #889 !important; }
+    .leaflet-control-zoom a {
+      background: var(--bg-panel) !important;
+      color: var(--text) !important;
+      border-color: var(--border-glass) !important;
+      backdrop-filter: blur(12px);
+    }
+    .leaflet-control-zoom a:hover {
+      background: rgba(0, 212, 255, 0.15) !important;
+      color: var(--accent) !important;
+    }
+
+    /* ============================================================
+       Control Panel (glassmorphism sidebar)
+       ============================================================ */
+    .panel {
+      position: absolute;
+      top: 16px; right: 16px;
+      width: 310px;
+      z-index: 1000;
+      background: var(--bg-panel);
+      backdrop-filter: blur(20px) saturate(1.4);
+      -webkit-backdrop-filter: blur(20px) saturate(1.4);
+      border: 1px solid var(--border-glass);
+      border-radius: var(--radius);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45),
+                  0 0 0 1px rgba(255,255,255,0.03) inset;
+      overflow: hidden;
+      transition: transform var(--transition), opacity var(--transition);
+    }
+
+    .panel-header {
+      padding: 20px 20px 14px;
+      border-bottom: 1px solid var(--border-glass);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .panel-header .radar-icon {
+      width: 32px; height: 32px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--accent), #0066ff);
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 0 16px var(--accent-glow);
+      flex-shrink: 0;
+    }
+    .panel-header .radar-icon svg {
+      width: 18px; height: 18px; fill: #fff;
+    }
+    .panel-header h1 {
+      font-size: 15px; font-weight: 600; letter-spacing: -0.3px;
+      line-height: 1.2;
+    }
+    .panel-header .subtitle {
+      font-size: 11px; color: var(--text-muted); font-weight: 400;
+      margin-top: 1px;
+    }
+
+    /* ---- Section ---- */
+    .panel-section {
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--border-glass);
+    }
+    .panel-section:last-child { border-bottom: none; }
+    .section-label {
+      font-size: 10px; font-weight: 600;
+      text-transform: uppercase; letter-spacing: 1px;
+      color: var(--text-muted);
+      margin-bottom: 10px;
+    }
+
+    /* ---- Layer Toggle ---- */
+    .layer-toggle {
+      display: flex; gap: 6px;
+    }
+    .layer-btn {
+      flex: 1;
+      padding: 9px 6px;
+      font-family: inherit;
+      font-size: 12px; font-weight: 500;
+      border: 1px solid var(--border-glass);
+      border-radius: var(--radius-sm);
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      transition: all var(--transition);
+      text-align: center;
+    }
+    .layer-btn:hover {
+      background: rgba(255,255,255,0.04);
+      color: var(--text);
+    }
+    .layer-btn.active {
+      background: linear-gradient(135deg, rgba(0,212,255,0.15), rgba(0,102,255,0.12));
+      border-color: var(--accent);
+      color: #fff;
+      box-shadow: 0 0 12px var(--accent-glow);
+    }
+
+    /* ---- Opacity slider ---- */
+    .opacity-row {
+      display: flex; align-items: center; gap: 10px;
+      margin-top: 12px;
+    }
+    .opacity-row label {
+      font-size: 11px; color: var(--text-muted); white-space: nowrap;
+    }
+    .opacity-row input[type="range"] {
+      flex: 1;
+      -webkit-appearance: none; appearance: none;
+      height: 4px;
+      background: rgba(255,255,255,0.1);
+      border-radius: 2px;
+      outline: none;
+    }
+    .opacity-row input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none;
+      width: 14px; height: 14px;
+      background: var(--accent);
+      border-radius: 50%;
+      cursor: pointer;
+      box-shadow: 0 0 6px var(--accent-glow);
+    }
+    .opacity-row .opacity-val {
+      font-size: 11px; color: var(--accent); min-width: 30px; text-align: right;
+    }
+
+    /* ---- Legend ---- */
+    .legend-reflectivity, .legend-precip {
+      transition: opacity var(--transition), max-height 0.35s ease;
+      overflow: hidden;
+    }
+    .legend-hidden {
+      opacity: 0; max-height: 0 !important; pointer-events: none;
+    }
+
+    /* Reflectivity gradient bar */
+    .ref-bar-wrap {
+      display: flex; align-items: stretch; gap: 8px;
+    }
+    .ref-gradient {
+      width: 16px; min-height: 180px;
+      border-radius: 4px;
+      flex-shrink: 0;
+    }
+    .ref-labels {
+      display: flex; flex-direction: column; justify-content: space-between;
+      font-size: 10px; color: var(--text-muted); padding: 1px 0;
+    }
+
+    /* Precip type categorical legend */
+    .precip-legend-list {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px 12px;
+    }
+    .precip-item {
+      display: flex; align-items: center; gap: 6px;
+      font-size: 11px; color: var(--text-muted);
+    }
+    .precip-swatch {
+      width: 12px; height: 12px;
+      border-radius: 3px; flex-shrink: 0;
+      border: 1px solid rgba(255,255,255,0.1);
+    }
+
+    /* ---- Timestamp ---- */
+    .time-row {
+      display: flex; align-items: center; gap: 8px;
+    }
+    .time-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--success);
+      box-shadow: 0 0 6px rgba(0,230,138,0.5);
+      animation: pulse 2s ease-in-out infinite;
+    }
+    .time-dot.stale {
+      background: var(--danger);
+      box-shadow: 0 0 6px rgba(255,77,106,0.5);
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+    .time-text {
+      font-size: 12px; font-weight: 500;
+    }
+    .time-sub {
+      font-size: 10px; color: var(--text-muted); margin-top: 3px;
+    }
+
+    /* ---- Refresh button ---- */
+    .refresh-row {
+      display: flex; gap: 8px; margin-top: 10px;
+    }
+    .btn-refresh {
+      flex: 1;
+      padding: 8px;
+      font-family: inherit; font-size: 11px; font-weight: 500;
+      border: 1px solid var(--border-glass);
+      border-radius: var(--radius-sm);
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      transition: all var(--transition);
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    .btn-refresh:hover {
+      background: rgba(0,212,255,0.08);
+      color: var(--accent);
+      border-color: rgba(0,212,255,0.3);
+    }
+    .btn-refresh svg { width: 13px; height: 13px; fill: currentColor; }
+    .btn-refresh.loading svg {
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .auto-refresh-label {
+      display: flex; align-items: center; gap: 6px;
+      font-size: 11px; color: var(--text-muted); cursor: pointer;
+    }
+    .auto-refresh-label input { accent-color: var(--accent); }
+
+    /* ---- Loading overlay ---- */
+    .loading-overlay {
+      position: absolute; inset: 0;
+      background: rgba(10, 15, 26, 0.7);
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      z-index: 2000;
+      transition: opacity 0.4s ease;
+    }
+    .loading-overlay.hidden { opacity: 0; pointer-events: none; }
+    .spinner {
+      width: 48px; height: 48px;
+      border: 3px solid rgba(0,212,255,0.15);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.9s linear infinite;
+    }
+    .loading-overlay p {
+      margin-top: 16px; font-size: 13px; color: var(--text-muted);
+    }
+
+    /* ---- No-data banner ---- */
+    .no-data-banner {
+      position: absolute;
+      bottom: 24px; left: 50%;
+      transform: translateX(-50%);
+      z-index: 1000;
+      background: var(--bg-panel);
+      backdrop-filter: blur(16px);
+      border: 1px solid var(--border-glass);
+      border-radius: var(--radius-sm);
+      padding: 10px 20px;
+      font-size: 12px; color: var(--text-muted);
+      box-shadow: 0 4px 20px rgba(0,0,0,0.4);
+      display: none;
+    }
+    .no-data-banner.visible { display: block; }
+
+    /* ---- Mobile ---- */
+    @media (max-width: 640px) {
+      .panel {
+        top: auto; bottom: 0; right: 0; left: 0;
+        width: 100%;
+        border-radius: var(--radius) var(--radius) 0 0;
+        max-height: 55vh;
+        overflow-y: auto;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <!-- Map container -->
+  <div id="map"></div>
+
+  <!-- Loading overlay -->
+  <div class="loading-overlay" id="loadingOverlay">
+    <div class="spinner"></div>
+    <p>Loading MRMS weather data&hellip;</p>
+  </div>
+
+  <!-- No-data banner -->
+  <div class="no-data-banner" id="noDataBanner">
+    No radar data available yet. Data is generated every 10 minutes via GitHub Actions.
+  </div>
+
+  <!-- Control panel -->
+  <div class="panel" id="panel">
+    <!-- Header -->
+    <div class="panel-header">
+      <div class="radar-icon">
+        <svg viewBox="0 0 24 24"><path d="M12 2a1 1 0 011 1v2.07A8.002 8.002 0 0119.93 12H22a1 1 0 110 2h-2.07A8.002 8.002 0 0113 20.93V23a1 1 0 11-2 0v-2.07A8.002 8.002 0 014.07 14H2a1 1 0 110-2h2.07A8.002 8.002 0 0111 5.07V3a1 1 0 011-1zm0 5a6 6 0 100 12 6 6 0 000-12zm0 3a3 3 0 110 6 3 3 0 010-6z"/></svg>
+      </div>
+      <div>
+        <h1>MRMS Weather Viewer</h1>
+        <div class="subtitle">Multi-Radar / Multi-Sensor System</div>
+      </div>
+    </div>
+
+    <!-- Layer Toggle -->
+    <div class="panel-section">
+      <div class="section-label">Layer</div>
+      <div class="layer-toggle">
+        <button class="layer-btn active" data-layer="reflectivity">Reflectivity</button>
+        <button class="layer-btn" data-layer="precip_type">Precip Type</button>
+      </div>
+      <div class="opacity-row">
+        <label>Opacity</label>
+        <input type="range" id="opacitySlider" min="0" max="100" value="75">
+        <span class="opacity-val" id="opacityVal">75%</span>
+      </div>
+    </div>
+
+    <!-- Legend: Reflectivity -->
+    <div class="panel-section legend-reflectivity" id="legendRef">
+      <div class="section-label">Reflectivity (dBZ)</div>
+      <div class="ref-bar-wrap">
+        <div class="ref-gradient" id="refGradient"></div>
+        <div class="ref-labels" id="refLabels"></div>
+      </div>
+    </div>
+
+    <!-- Legend: Precip Type -->
+    <div class="panel-section legend-precip legend-hidden" id="legendPrecip">
+      <div class="section-label">Precipitation Type</div>
+      <div class="precip-legend-list" id="precipList"></div>
+    </div>
+
+    <!-- Time / Status -->
+    <div class="panel-section">
+      <div class="section-label">Status</div>
+      <div class="time-row">
+        <div class="time-dot" id="timeDot"></div>
+        <div>
+          <div class="time-text" id="timeText">Loading&hellip;</div>
+          <div class="time-sub" id="timeSub"></div>
+        </div>
+      </div>
+      <div class="refresh-row">
+        <button class="btn-refresh" id="btnRefresh" title="Refresh data">
+          <svg viewBox="0 0 24 24"><path d="M17.65 6.35A7.96 7.96 0 0012 4a8 8 0 108 8h-2a6 6 0 11-1.76-4.24l-2.12 2.12H20V4l-2.35 2.35z"/></svg>
+          Refresh
+        </button>
+        <label class="auto-refresh-label">
+          <input type="checkbox" id="autoRefresh" checked>
+          Auto (5 min)
+        </label>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <div class="panel-section" style="padding: 10px 20px;">
+      <div style="font-size:9px; color:var(--text-muted); line-height:1.5;">
+        Data: NOAA MRMS via AWS Open Data&ensp;|&ensp;Map: CartoDB
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =================================================================
+    //  Config
+    // =================================================================
+    const DATA_BASE = 'data/';
+    const REFRESH_INTERVAL = 5 * 60 * 1000; // 5 minutes
+
+    // NWS reflectivity colour scale (matches Python processing)
+    const REF_SCALE = [
+      { lo:  5, hi: 10, color: '#04e9e7' },
+      { lo: 10, hi: 15, color: '#019f9f' },
+      { lo: 15, hi: 20, color: '#027300' },
+      { lo: 20, hi: 25, color: '#019f00' },
+      { lo: 25, hi: 30, color: '#00c600' },
+      { lo: 30, hi: 35, color: '#00ff00' },
+      { lo: 35, hi: 40, color: '#ffff00' },
+      { lo: 40, hi: 45, color: '#e7c000' },
+      { lo: 45, hi: 50, color: '#ff9000' },
+      { lo: 50, hi: 55, color: '#ff0000' },
+      { lo: 55, hi: 60, color: '#d60000' },
+      { lo: 60, hi: 65, color: '#c00000' },
+      { lo: 65, hi: 70, color: '#ff00ff' },
+      { lo: 70, hi: 75, color: '#9955c9' },
+      { lo: 75, hi: 85, color: '#ffffff' },
+    ];
+
+    const PRECIP_TYPES = [
+      { id: 1,  label: 'Warm Rain',      color: '#00c800' },
+      { id: 2,  label: 'Snow',           color: '#00b0f6' },
+      { id: 3,  label: 'Ice / Sleet',    color: '#ff69b4' },
+      { id: 4,  label: 'Freezing Rain',  color: '#ff00ff' },
+      { id: 6,  label: 'Cool Rain',      color: '#009650' },
+      { id: 8,  label: 'Convective',     color: '#ff3200' },
+      { id: 9,  label: 'Tropical Conv.', color: '#ff8200' },
+      { id: 10, label: 'Hail',           color: '#ffffff' },
+      { id: 91, label: 'Frzg. Rain',     color: '#c800ff' },
+      { id: 96, label: 'Frzg. Drizzle',  color: '#aa82ff' },
+    ];
+
+    // =================================================================
+    //  DOM refs
+    // =================================================================
+    const $loading    = document.getElementById('loadingOverlay');
+    const $noData     = document.getElementById('noDataBanner');
+    const $timeText   = document.getElementById('timeText');
+    const $timeSub    = document.getElementById('timeSub');
+    const $timeDot    = document.getElementById('timeDot');
+    const $btnRefresh = document.getElementById('btnRefresh');
+    const $opSlider   = document.getElementById('opacitySlider');
+    const $opVal      = document.getElementById('opacityVal');
+
+    // =================================================================
+    //  Leaflet map
+    // =================================================================
+    const map = L.map('map', {
+      center: [39, -96],
+      zoom: 5,
+      zoomControl: true,
+      attributionControl: true,
+    });
+
+    // Dark basemap
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+      attribution: '&copy; <a href="https://carto.com/">CARTO</a> &copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>',
+      subdomains: 'abcd',
+      maxZoom: 19,
+    }).addTo(map);
+
+    // Overlay layers
+    let reflectivityLayer = null;
+    let precipTypeLayer   = null;
+    let activeLayer       = 'reflectivity';
+    let currentMeta       = null;
+    let autoRefreshTimer  = null;
+
+    // =================================================================
+    //  Build legends
+    // =================================================================
+    function buildRefLegend() {
+      const gradient = document.getElementById('refGradient');
+      const labels   = document.getElementById('refLabels');
+      // Build CSS gradient
+      const stops = REF_SCALE.map((s, i) => {
+        const pct0 = (1 - i / REF_SCALE.length) * 100;
+        const pct1 = (1 - (i + 1) / REF_SCALE.length) * 100;
+        return `${s.color} ${pct1}%, ${s.color} ${pct0}%`;
+      }).join(', ');
+      gradient.style.background = `linear-gradient(to bottom, ${stops})`;
+
+      // Labels (top=high, bottom=low)
+      const ticks = [75, 65, 55, 45, 35, 25, 15, 5];
+      labels.innerHTML = ticks.map(v => `<span>${v}</span>`).join('');
+    }
+
+    function buildPrecipLegend() {
+      const list = document.getElementById('precipList');
+      list.innerHTML = PRECIP_TYPES.map(p =>
+        `<div class="precip-item">
+           <span class="precip-swatch" style="background:${p.color}"></span>
+           ${p.label}
+         </div>`
+      ).join('');
+    }
+
+    buildRefLegend();
+    buildPrecipLegend();
+
+    // =================================================================
+    //  Layer switching
+    // =================================================================
+    document.querySelectorAll('.layer-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.layer-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        activeLayer = btn.dataset.layer;
+        updateVisibleLayer();
+        updateLegend();
+      });
+    });
+
+    function updateVisibleLayer() {
+      const opacity = $opSlider.value / 100;
+      if (activeLayer === 'reflectivity') {
+        if (reflectivityLayer) reflectivityLayer.setOpacity(opacity).addTo(map);
+        if (precipTypeLayer)   map.removeLayer(precipTypeLayer);
+      } else {
+        if (precipTypeLayer)   precipTypeLayer.setOpacity(opacity).addTo(map);
+        if (reflectivityLayer) map.removeLayer(reflectivityLayer);
+      }
+    }
+
+    function updateLegend() {
+      document.getElementById('legendRef').classList.toggle('legend-hidden', activeLayer !== 'reflectivity');
+      document.getElementById('legendPrecip').classList.toggle('legend-hidden', activeLayer !== 'precip_type');
+    }
+
+    // Opacity slider
+    $opSlider.addEventListener('input', () => {
+      const v = $opSlider.value;
+      $opVal.textContent = v + '%';
+      const layer = activeLayer === 'reflectivity' ? reflectivityLayer : precipTypeLayer;
+      if (layer) layer.setOpacity(v / 100);
+    });
+
+    // =================================================================
+    //  Data loading
+    // =================================================================
+    async function loadData() {
+      $btnRefresh.classList.add('loading');
+
+      try {
+        const metaUrl = DATA_BASE + 'metadata.json?t=' + Date.now();
+        const resp = await fetch(metaUrl);
+
+        if (!resp.ok) {
+          showNoData();
+          return;
+        }
+
+        const meta = await resp.json();
+        currentMeta = meta;
+
+        // Load reflectivity overlay
+        if (meta.products.reflectivity) {
+          const p = meta.products.reflectivity;
+          const bounds = L.latLngBounds(p.bounds[0], p.bounds[1]);
+          const imgUrl = DATA_BASE + p.file + '?t=' + Date.now();
+
+          if (reflectivityLayer) map.removeLayer(reflectivityLayer);
+          reflectivityLayer = L.imageOverlay(imgUrl, bounds, {
+            opacity: $opSlider.value / 100,
+            interactive: false,
+          });
+        }
+
+        // Load precip type overlay
+        if (meta.products.precip_type) {
+          const p = meta.products.precip_type;
+          const bounds = L.latLngBounds(p.bounds[0], p.bounds[1]);
+          const imgUrl = DATA_BASE + p.file + '?t=' + Date.now();
+
+          if (precipTypeLayer) map.removeLayer(precipTypeLayer);
+          precipTypeLayer = L.imageOverlay(imgUrl, bounds, {
+            opacity: $opSlider.value / 100,
+            interactive: false,
+          });
+        }
+
+        updateVisibleLayer();
+        updateTimestamp(meta);
+        hideNoData();
+
+      } catch (err) {
+        console.error('Failed to load data:', err);
+        showNoData();
+      } finally {
+        $loading.classList.add('hidden');
+        $btnRefresh.classList.remove('loading');
+      }
+    }
+
+    function updateTimestamp(meta) {
+      // Find the freshest product timestamp
+      let latest = null;
+      for (const key of Object.keys(meta.products)) {
+        const ts = meta.products[key].timestamp;
+        if (ts) {
+          const d = new Date(ts);
+          if (!latest || d > latest) latest = d;
+        }
+      }
+
+      if (!latest) {
+        $timeText.textContent = 'Unknown';
+        $timeSub.textContent  = '';
+        return;
+      }
+
+      // Format nicely
+      const opts = { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, timeZone: 'UTC' };
+      const dateOpts = { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' };
+      $timeText.textContent = latest.toLocaleDateString('en-US', dateOpts) + ' ' + latest.toLocaleTimeString('en-US', opts) + ' UTC';
+
+      // Freshness
+      const ageMin = Math.round((Date.now() - latest.getTime()) / 60000);
+      if (ageMin < 60) {
+        $timeSub.textContent = `${ageMin} min ago`;
+      } else {
+        $timeSub.textContent = `${Math.round(ageMin / 60)}h ${ageMin % 60}m ago`;
+      }
+
+      const isStale = ageMin > 30;
+      $timeDot.classList.toggle('stale', isStale);
+
+      // Update generated-at
+      if (meta.generated_at) {
+        const gen = new Date(meta.generated_at);
+        $timeSub.textContent += ` · Generated ${gen.toLocaleTimeString('en-US', opts)} UTC`;
+      }
+    }
+
+    function showNoData() {
+      $noData.classList.add('visible');
+      $loading.classList.add('hidden');
+    }
+    function hideNoData() {
+      $noData.classList.remove('visible');
+    }
+
+    // =================================================================
+    //  Refresh controls
+    // =================================================================
+    $btnRefresh.addEventListener('click', loadData);
+
+    const $autoRefresh = document.getElementById('autoRefresh');
+    function setupAutoRefresh() {
+      clearInterval(autoRefreshTimer);
+      if ($autoRefresh.checked) {
+        autoRefreshTimer = setInterval(loadData, REFRESH_INTERVAL);
+      }
+    }
+    $autoRefresh.addEventListener('change', setupAutoRefresh);
+    setupAutoRefresh();
+
+    // =================================================================
+    //  Initial load
+    // =================================================================
+    loadData();
+  </script>
+</body>
+</html>
