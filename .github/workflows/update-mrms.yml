@@ -1,0 +1,76 @@
+name: Update MRMS Weather Data
+
+on:
+  # Run every 10 minutes
+  schedule:
+    - cron: '*/10 * * * *'
+  # Allow manual runs
+  workflow_dispatch:
+
+# Only allow one run at a time — cancel older in-progress runs
+concurrency:
+  group: mrms-update
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  # ==================================================================
+  #  Fetch & process MRMS data, then deploy to GitHub Pages
+  # ==================================================================
+  update-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+
+    steps:
+      # ---- Checkout ----
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # ---- Python setup ----
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      # ---- System dependencies (eccodes for GRIB2) ----
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libeccodes-dev libeccodes-tools
+
+      # ---- Python dependencies ----
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      # ---- Process MRMS data ----
+      - name: Fetch & process MRMS data
+        run: python scripts/process_mrms.py
+        timeout-minutes: 10
+
+      # ---- Build site directory ----
+      - name: Assemble site
+        run: |
+          mkdir -p _site/data
+          cp index.html _site/
+          cp data/*.png _site/data/ 2>/dev/null || true
+          cp data/metadata.json _site/data/ 2>/dev/null || true
+
+      # ---- Deploy to GitHub Pages ----
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload site artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deploy
+        uses: actions/deploy-pages@v4
